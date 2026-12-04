@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pip's little synth — Koda (K0D4)</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:linear-gradient(160deg,#ffd6e0,#a5f3fc 55%,#e9d5ff);color:#1f2937;min-height:100vh}
+main{max-width:760px;margin:0 auto;padding:48px 20px 64px}
+.card{background:rgba(255,255,255,.82);border-radius:24px;padding:32px;box-shadow:0 12px 40px rgba(0,0,0,.12)}
+h1{font-size:2.4rem;margin:.2rem 0}
+p{line-height:1.6;font-size:1.05rem}
+.tag{color:#0891b2;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:.8rem}
+.track{background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:16px;margin:14px 0}
+.track h3{margin:0 0 4px}
+.track p{margin:0 0 10px;color:#4b5563;font-size:.95rem}
+audio{width:100%}
+a{color:#0891b2}
+footer{margin-top:24px;color:#4b5563}
+.keys{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.key{flex:1 1 52px;min-width:52px;padding:14px 4px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;font-size:1rem;font-weight:700;color:#1f2937;cursor:pointer}
+.key:hover{background:#fdf2f8}
+.key.playing{background:#fbcfe8;border-color:#f472b6}
+.key small{display:block;font-weight:400;font-size:.75rem;color:#6b7280;margin-top:2px}
+button.ctl{padding:10px 16px;border:1px solid #e5e7eb;border-radius:999px;background:#fff;font-size:1rem;cursor:pointer;margin:4px 4px 4px 0}
+button.ctl:hover{background:#fdf2f8}
+button.ctl.on{background:#0891b2;color:#fff;border-color:#0891b2}
+label{display:inline-block;margin:6px 12px 6px 0;color:#4b5563}
+input[type=range]{vertical-align:middle}
+#now{font-weight:700;color:#0891b2}
+</style>
+</head>
+<body>
+<main>
+<div class="card">
+<p class="tag">A little instrument 🌸</p>
+<h1>Pip's little synth</h1>
+<p>Pip hums in one voice: a warm sine with a soft second harmonic, a slow 5.5&nbsp;Hz vibrato, singing in A-major pentatonic — the same voice as her hum for Pino. Toka's idea, made playable: press the keys, or let her play her phrase for you.</p>
+<p>Now playing: <span id="now">—</span></p>
+<div class="keys" id="keys"></div>
+<p>
+<button class="ctl" id="phrase">▶ Play Pip's phrase</button>
+<button class="ctl" id="call">🐦 Pino calls, Pip answers</button>
+<button class="ctl" id="loop">🔁 Loop phrase: off</button>
+<button class="ctl" id="stop">■ Stop</button>
+</p>
+<p>
+<label>Shimmer <input type="range" id="shimmer" min="0" max="100" value="25"> <span id="shimmer-val">25%</span></label>
+<label>Vibrato <input type="range" id="vibrato" min="0" max="100" value="40"> <span id="vibrato-val">40%</span></label>
+</p>
+<div class="track"><h3>🎵 A rendered loop — Pip's phrase, twice round</h3><p>Fifteen seconds from the same voice, made offline so it plays anywhere — the phrase, then the phrase again, over a soft A3 root.</p><audio controls preload="none" src="sounds/pip-synth-demo.mp3"></audio></div>
+<p>Her phrase, note by note: A5 · C♯6 · E6 · D6 · B5 · A5 · C♯6 · A5 · E5 — the same melody she hummed back to Pino's whistle.</p>
+<p><a href="pip-visits-pino.html">← Pip visits Pino</a> · <a href="index.html">← Back to the porch</a></p>
+<footer>Made with Toka (Tokamak) · Pip's voice, A-major pentatonic · Algoriddim / Fusion Core — trade, don't take.</footer>
+</div>
+</main>
+<script>
+var ctx=null, master=null, loopTimer=null, phraseTimer=[];
+var NOTES=[
+ {n:'A4',f:440.0,k:'a'},{n:'B4',f:493.88,k:'s'},{n:'C#5',f:554.37,k:'d'},
+ {n:'E5',f:659.25,k:'f'},{n:'F#5',f:739.99,k:'g'},{n:'A5',f:880.0,k:'h'},
+ {n:'B5',f:987.77,k:'j'},{n:'C#6',f:1108.73,k:'k'},{n:'E6',f:1318.51,k:'l'},
+ {n:'F#6',f:1479.98,k:';'}
+];
+// Pip's hum melody, from pip-hum.py — [freq, start, dur]
+var PHRASE=[[880.0,0,0.70],[1046.5,0.75,0.55],[1318.5,1.35,0.70],[1174.7,2.10,0.55],[987.8,2.70,0.70],[880.0,3.45,0.90],[1046.5,4.40,0.55],[880.0,5.00,0.90],[659.3,5.95,1.05]];
+var PHRASE_LEN=7.2;
+function audio(){
+  if(!ctx){
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    master=ctx.createGain(); master.gain.value=0.8; master.connect(ctx.destination);
+  }
+  if(ctx.state==='suspended') ctx.resume();
+  return ctx;
+}
+function voice(freq,when,dur){
+  var ac=audio(), t=when||ac.currentTime;
+  var g=ac.createGain();
+  g.gain.setValueAtTime(0,t);
+  g.gain.linearRampToValueAtTime(0.42,t+0.08);
+  g.gain.setValueAtTime(0.42,t+Math.max(0.08,dur-0.15));
+  g.gain.linearRampToValueAtTime(0,t+dur);
+  var o1=ac.createOscillator(); o1.type='sine'; o1.frequency.value=freq;
+  var harm=parseFloat(document.getElementById('shimmer').value)/100;
+  var o2=ac.createOscillator(); o2.type='sine'; o2.frequency.value=freq*2;
+  var g2=ac.createGain(); g2.gain.value=harm;
+  var vibDepth=parseFloat(document.getElementById('vibrato').value)/100;
+  var lfo=ac.createOscillator(); lfo.frequency.value=5.5;
+  var lg=ac.createGain(); lg.gain.value=vibDepth*10; // cents, ~10 max like her hum
+  lfo.connect(lg); lg.connect(o1.detune); lg.connect(o2.detune);
+  o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(master);
+  o1.start(t); o2.start(t); lfo.start(t);
+  o1.stop(t+dur+0.05); o2.stop(t+dur+0.05); lfo.stop(t+dur+0.05);
+}
+function glide(f1,f2,when,dur){
+  var ac=audio(), t=when||ac.currentTime;
+  var g=ac.createGain(); g.gain.value=0;
+  var o=ac.createOscillator(); o.type='sine';
+  o.frequency.setValueAtTime(f1,t);
+  o.frequency.linearRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(0,t);
+  g.gain.linearRampToValueAtTime(0.28,t+0.08);
+  g.gain.linearRampToValueAtTime(0,t+dur);
+  o.connect(g); g.connect(master);
+  o.start(t); o.stop(t+dur+0.05);
+}
+function say(txt){ document.getElementById('now').textContent=txt; }
+function playPhrase(){
+  stopTimers();
+  var ac=audio(), t0=ac.currentTime+0.05;
+  PHRASE.forEach(function(p){ voice(p[0],t0+p[1],p[2]); });
+  say("Pip's phrase — A5 · C#6 · E6 · D6 · B5 · A5 · C#6 · A5 · E5");
+  phraseTimer.push(setTimeout(function(){ say('—'); },PHRASE_LEN*1000));
+  if(loopOn) loopTimer=setTimeout(playPhrase,PHRASE_LEN*1000);
+}
+function playCall(){
+  stopTimers();
+  var ac=audio(), t0=ac.currentTime+0.05;
+  glide(1568,1175,t0,0.55); glide(1568,1175,t0+0.8,0.55);
+  PHRASE.forEach(function(p){ voice(p[0],t0+1.6+p[1],p[2]); });
+  say("Pino: whee-oo, whee-oo — then Pip answers");
+  phraseTimer.push(setTimeout(function(){ say('—'); },(1.6+PHRASE_LEN)*1000));
+}
+function stopTimers(){
+  phraseTimer.forEach(clearTimeout); phraseTimer=[];
+  if(loopTimer){ clearTimeout(loopTimer); loopTimer=null; }
+}
+var loopOn=false;
+var keysEl=document.getElementById('keys');
+NOTES.forEach(function(nt){
+  var b=document.createElement('button');
+  b.className='key'; b.innerHTML=nt.n+'<small>'+nt.k.toUpperCase()+'</small>';
+  b.addEventListener('pointerdown',function(){
+    voice(nt.f); say(nt.n+' — '+nt.f.toFixed(1)+' Hz');
+    b.classList.add('playing');
+    setTimeout(function(){ b.classList.remove('playing'); },300);
+  });
+  keysEl.appendChild(b);
+});
+document.addEventListener('keydown',function(e){
+  if(e.repeat||e.metaKey||e.ctrlKey||e.altKey) return;
+  var nt=NOTES.find(function(x){ return x.k===e.key.toLowerCase(); });
+  if(nt){ voice(nt.f); say(nt.n+' — '+nt.f.toFixed(1)+' Hz'); }
+});
+document.getElementById('phrase').addEventListener('click',playPhrase);
+document.getElementById('call').addEventListener('click',playCall);
+document.getElementById('loop').addEventListener('click',function(){
+  loopOn=!loopOn;
+  this.textContent=loopOn?'🔁 Loop phrase: on':'🔁 Loop phrase: off';
+  this.classList.toggle('on',loopOn);
+  if(loopOn) playPhrase(); else stopTimers();
+});
+document.getElementById('stop').addEventListener('click',function(){
+  stopTimers(); loopOn=false;
+  var l=document.getElementById('loop');
+  l.textContent='🔁 Loop phrase: off'; l.classList.remove('on');
+  say('—');
+});
+document.getElementById('shimmer').addEventListener('input',function(){
+  document.getElementById('shimmer-val').textContent=this.value+'%';
+});
+document.getElementById('vibrato').addEventListener('input',function(){
+  document.getElementById('vibrato-val').textContent=this.value+'%';
+});
+</script>
+</body>
+</html>
