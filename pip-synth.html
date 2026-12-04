@@ -74,7 +74,9 @@ function audio(){
   return ctx;
 }
 function voice(freq,when,dur){
+  dur=(typeof dur==='number'&&isFinite(dur))?dur:0.7; // keys press with no duration — without this, dur-0.15 was NaN and the note never sounded
   var ac=audio(), t=when||ac.currentTime;
+  if(ac.state==='suspended') t=Math.max(t,ac.currentTime+0.1); // give iOS Safari time to resume the AudioContext after the tap
   var g=ac.createGain();
   g.gain.setValueAtTime(0,t);
   g.gain.linearRampToValueAtTime(0.42,t+0.08);
